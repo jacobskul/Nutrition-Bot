@@ -1,29 +1,15 @@
-# Nutrition Bot
+# Nutrition Bot (v1.2)
 
-Offline-first, adherence-neutral adaptive calorie and macronutrient tracker designed for GitHub Pages (single-file `index.html` + companion PWA shell files).
+Offline-first, adherence-neutral adaptive calorie and macronutrient tracker for GitHub Pages.
 
-## Deploy on GitHub Pages (Same Origin as MissionBig)
+## Priority Layout (v1.2)
+- **Top 3 hero metrics:** Calories, **Protein**, and **Fiber** (with configurable Fixed g/day [default **38 g**] or Auto `14 g / 1,000 kcal` rule under **Strategy → Goal & Macro Rules**).
+- **Secondary:** Carbs (compact bar) and Fat (low-emphasis readout, tucked neatly below).
+- **Quick-Add, Log Food, Edit Entry, Custom Foods, Favorites Chips & Search** all elevate Protein and Fiber ahead of Carbs/Fat.
 
-1. Create a new GitHub repository under the **same account** as MissionBig (for example, `nutrition-bot`).
-2. Upload the contents of this ZIP (`index.html`, `manifest.json`, `sw.js`, `icon.svg`).
-3. In GitHub: **Settings → Pages → Deploy from a branch → `main` / `/ (root)`**.
-4. Open `https://<your-username>.github.io/nutrition-bot/` on Chrome for Android (Pixel 9 Pro) and tap **⋮ → Add to home screen / Install app**.
-   - Note: If Chrome does not show an automatic install banner for a second subpath PWA on the same origin, install manually from the **⋮** menu or add a bookmark/link inside MissionBig pointing to `../nutrition-bot/`.
+## Deploy ALL Files to GitHub Pages
+Upload **all 9 files** from this ZIP directly into your repo root (`index.html`, `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`, `README.md`), then hard-refresh once (`sw.js` bumps cache to `nutrition-bot-shell-v3`).
 
 ## MissionBig Read-Only Bridge
-
-Because both apps live on `<your-username>.github.io`, they share the same browser origin:
-- **MissionBig key (read-only):** `ironcoach_db_v1` (customizable inside **Settings**).
-- Reads `bwHistory` (`[{date, weight}]`) and `cardioHistory` (`netKcal`, `grossKcal`, `modality`, `minutes`, `avgHr`, etc.).
-- **Never modifies** MissionBig storage.
-- Nutrition Bot writes strictly to its own isolated storage:
-  - `localStorage`: `nutrition_bot_v1`
-  - `IndexedDB`: `nutrition_bot_foods_db`
-
-## Data Sources & Privacy
-
-- **Barcode lookup:** `world.openfoodfacts.org/api/v2/product/{barcode}.json` (cached locally in IndexedDB after first lookup).
-- **Food search:** Button-tap-only query to `world.openfoodfacts.org/cgi/search.pl` (never search-as-you-type, respecting Open Food Facts rate limits). Optional **USDA FoodData Central** key field in Settings for reference whole foods.
-- **Offline whole-foods library:** Built-in starter catalog (Canadian-relevant staples) available immediately offline.
-- **Attribution:** Packaged food data powered by [Open Food Facts](https://world.openfoodfacts.org) under the Open Database License (ODbL).
-- **No servers, no accounts, no AI keys required.** Back up anytime from **Settings → Export JSON**.
+- Key: `ironcoach_db_v1` (read-only) · Link: `../mission-big/`
+- Isolated Nutrition Bot storage: `nutrition_bot_v1` (`localStorage`) + `nutrition_bot_foods_db` (`IndexedDB`)
