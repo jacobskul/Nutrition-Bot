@@ -1147,7 +1147,7 @@
       </div>
       <div class="subtext mb-2" id="dbCountsSummary">Checking local IndexedDB counts...</div>
       <div class="field mb-2">
-        <label class="field-label">1. Import Health Canada CNF 2026 CSVs (select <code>FOOD NAME.csv</code> + <code>NUTRIENT AMOUNT.csv</code>; optional <code>CONVERSION FACTOR.csv</code> &amp; <code>MEASURE NAME.csv</code>)</label>
+        <label class="field-label">1. Import Health Canada CNF 2026 CSVs (select <code>food_name.csv</code> + <code>nutrient_amount.csv</code>; optional <code>measure_weight_conversion.csv</code> &amp; <code>measure_name.csv</code>)</label>
         <input type="file" id="importCnfInput" accept=".csv,text/csv" multiple />
       </div>
       <div class="field mb-2">
@@ -1200,7 +1200,7 @@
 
     <section class="card">
       <div class="attr">
-        <strong>Nutrition Bot v1.3</strong> — Offline-first PWA (barcode, merged search, CNF/USDA importer, manual) · Calories, Protein &amp; Fiber first.<br/>
+        <strong>Nutrition Bot v1.3.1</strong> — Offline-first PWA (barcode, merged search, CNF/USDA importer, manual) · Calories, Protein &amp; Fiber first.<br/>
         Packaged food data powered by <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL).<br/>
         Optional whole-food lookups powered by USDA FoodData Central.<br/>
         Local storage: <code>nutrition_bot_v1</code> · Cache DB: <code>nutrition_bot_foods_db</code>.
@@ -2168,8 +2168,9 @@
       const f = all[i];
       const nameL = (f.name || '').toLowerCase();
       const brandL = (f.brand || '').toLowerCase();
+      const altL = (f.alt || '').toLowerCase();
       const code = f.barcode || '';
-      const hay = nameL + ' ' + brandL + ' ' + code;
+      const hay = nameL + ' ' + altL + ' ' + brandL + ' ' + code;
       let ok = true;
       for (let t = 0; t < tokens.length; t++) {
         if (!hay.includes(tokens[t])) { ok = false; break; }
@@ -2266,27 +2267,36 @@
       else if (n.includes('measure')) byKind.measure = f;
     }
     if (!byKind.food || !byKind.nutrient) {
-      throw new Error('Select at least FOOD NAME.csv and NUTRIENT AMOUNT.csv from the unzipped CNF 2026 folder.');
+      throw new Error('Select at least food_name.csv and nutrient_amount.csv (or CNF FOOD NAME.csv + NUTRIENT AMOUNT.csv).');
     }
 
     const foodMap = new Map();
-    let fIdIdx = -1, fNameIdx = -1, fNameFrIdx = -1;
+    let fIdIdx = -1, fNameIdx = -1, fNameFrIdx = -1, fAltEnIdx = -1, fAltFrIdx = -1;
     forEachCsvRow(
       await readTextSmartEncoding(byKind.food),
       (headers) => {
-        fIdIdx = findCol(headers, ['FoodID', 'food_id']);
-        fNameIdx = findCol(headers, ['FoodDescription', 'FoodDescriptionE', 'FoodName']);
-        fNameFrIdx = findCol(headers, ['FoodDescriptionF']);
+        // Supports both CNF 2026 (Food_Code / Food_Description_EN) and legacy CNF 2015 (FoodID / FoodDescription)
+        fIdIdx = findCol(headers, ['Food_Code', 'FoodID', 'food_id']);
+        fNameIdx = findCol(headers, ['Food_Description_EN', 'FoodDescription', 'FoodDescriptionE', 'FoodName']);
+        fNameFrIdx = findCol(headers, ['Food_Description_FR', 'FoodDescriptionF']);
+        fAltEnIdx = findCol(headers, ['Alternate_Description_EN']);
+        fAltFrIdx = findCol(headers, ['Alternate_Description_FR']);
       },
       (r) => {
         if (fIdIdx < 0 || fNameIdx < 0) return;
         const id = String(r[fIdIdx] || '').trim();
         const name = String(r[fNameIdx] || (fNameFrIdx >= 0 ? r[fNameFrIdx] : '') || '').trim();
         if (!id || !name) return;
+        const alts = [
+          fAltEnIdx >= 0 ? String(r[fAltEnIdx] || '').trim() : '',
+          fNameFrIdx >= 0 ? String(r[fNameFrIdx] || '').trim() : '',
+          fAltFrIdx >= 0 ? String(r[fAltFrIdx] || '').trim() : ''
+        ].filter(x => x && x.toLowerCase() !== name.toLowerCase());
         foodMap.set(id, {
           id: `cnf_${id}`,
           barcode: '',
           name,
+          alt: Array.from(new Set(alts)).join(' | '),
           brand: 'CNF 2026',
           source: 'cnf',
           servingG: 100,
@@ -2296,58 +2306,69 @@
         });
       }
     );
-    if (!foodMap.size) throw new Error('Could not read FoodID / FoodDescription rows from ' + byKind.food.name);
+    if (!foodMap.size) throw new Error('Could not read Food_Code/FoodID rows from ' + byKind.food.name);
 
-    // Optional measure + conversion factor join for human-friendly servings
+    // Optional measure + conversion join (CNF 2026 Measure_Weight_Conversion is in GRAMS; Type 6 = edible portion)
     if (byKind.conv && byKind.measure) {
       const measMap = new Map();
       let mIdIdx = -1, mDescIdx = -1;
       forEachCsvRow(
         await readTextSmartEncoding(byKind.measure),
         (headers) => {
-          mIdIdx = findCol(headers, ['MeasureID', 'measure_id']);
-          mDescIdx = findCol(headers, ['MeasureDescription', 'MeasureDescriptionE']);
+          mIdIdx = findCol(headers, ['Measure_Code', 'MeasureID', 'measure_id']);
+          mDescIdx = findCol(headers, ['Measure_Description_and_Unit_EN', 'MeasureDescription', 'MeasureDescriptionE']);
         },
         (r) => {
           if (mIdIdx >= 0 && mDescIdx >= 0) measMap.set(String(r[mIdIdx]).trim(), String(r[mDescIdx] || '').trim());
         }
       );
-      let cfIdIdx = -1, cfMIdx = -1, cfValIdx = -1;
+      let cfIdIdx = -1, cfMIdx = -1, cfValIdx = -1, cfTypeIdx = -1, isGramMode = false;
       const picked = new Set();
       forEachCsvRow(
         await readTextSmartEncoding(byKind.conv),
         (headers) => {
-          cfIdIdx = findCol(headers, ['FoodID', 'food_id']);
-          cfMIdx = findCol(headers, ['MeasureID', 'measure_id']);
-          cfValIdx = findCol(headers, ['ConversionFactorValue', 'FactorValue']);
+          cfIdIdx = findCol(headers, ['Food_Code', 'FoodID', 'food_id']);
+          cfMIdx = findCol(headers, ['Measure_Code', 'MeasureID', 'measure_id']);
+          const gramIdx = findCol(headers, ['Measure_Weight_Conversion']);
+          if (gramIdx >= 0) { cfValIdx = gramIdx; isGramMode = true; }
+          else { cfValIdx = findCol(headers, ['ConversionFactorValue', 'FactorValue']); isGramMode = false; }
+          cfTypeIdx = findCol(headers, ['Measure_Type_Code']);
         },
         (r) => {
           if (cfIdIdx < 0 || cfMIdx < 0 || cfValIdx < 0) return;
+          if (cfTypeIdx >= 0 && String(r[cfTypeIdx] || '').trim() !== '6') return;
           const fid = String(r[cfIdIdx]).trim();
           if (picked.has(fid)) return;
           const item = foodMap.get(fid);
           if (!item) return;
-          const factor = parseFloat(r[cfValIdx]);
+          const rawVal = parseFloat(r[cfValIdx]);
           const desc = measMap.get(String(r[cfMIdx]).trim()) || '';
-          if (Number.isFinite(factor) && factor > 0.05 && factor < 20 && desc && !/^100\s*g/i.test(desc)) {
-            const g = Math.round(factor * 100);
-            item.servingG = g;
-            item.servingLabel = `${desc} (${g}g)`;
-            picked.add(fid);
+          if (!Number.isFinite(rawVal) || rawVal <= 0 || !desc || /^100\s*g$/i.test(desc)) return;
+          const g = isGramMode ? rawVal : rawVal * 100;
+          if (g < 2 || g > 1000) return;
+          // Basic ml density sanity guard against source typos (e.g. 1.01 g for 100 ml yogurt or 48 g for 5 ml margarine)
+          const mm = desc.toLowerCase().match(/^(\d+(?:\.\d+)?)\s*ml\b/);
+          if (mm) {
+            const dens = g / parseFloat(mm[1]);
+            if (dens > 2.2 || (dens < 0.05 && !/freeze-dried|popcorn|sprig|dill/i.test(item.name + ' ' + desc))) return;
           }
+          const gRound = g < 20 ? round1(g) : Math.round(g);
+          item.servingG = gRound;
+          item.servingLabel = /^\d+(\.\d+)?\s*g$/i.test(desc) ? `${gRound}g` : (/\(\s*\d+(\.\d+)?\s*g\s*\)|=\s*\d+(\.\d+)?\s*g/i.test(desc) ? desc : `${desc} (${gRound}g)`);
+          picked.add(fid);
         }
       );
     }
 
-    // Stream NUTRIENT AMOUNT.csv keeping only IDs 208 kcal, 203 PROT, 204 FAT, 205 CARB, 291 FIB, 307 NA
+    // Stream nutrient_amount.csv keeping only 208 kcal, 203 protein, 204 fat, 205 carb, 291 fibre, 307 sodium
     let nFoodIdx = -1, nIdIdx = -1, nValIdx = -1;
     let matchedCount = 0;
     forEachCsvRow(
       await readTextSmartEncoding(byKind.nutrient),
       (headers) => {
-        nFoodIdx = findCol(headers, ['FoodID', 'food_id']);
-        nIdIdx = findCol(headers, ['NutrientID', 'nutrient_id']);
-        nValIdx = findCol(headers, ['NutrientValue', 'nutrient_value']);
+        nFoodIdx = findCol(headers, ['Food_Code', 'FoodID', 'food_id']);
+        nIdIdx = findCol(headers, ['Nutrient_Code', 'NutrientID', 'nutrient_id']);
+        nValIdx = findCol(headers, ['Nutrient_Amount', 'NutrientValue', 'nutrient_value']);
       },
       (r) => {
         if (nFoodIdx < 0 || nIdIdx < 0 || nValIdx < 0) return;
@@ -2366,12 +2387,13 @@
         else if (nid === '307') item.sod100 = Math.round(val);
       }
     );
-    if (!matchedCount) throw new Error('No matching nutrient rows (FoodID/NutrientID/NutrientValue) found in ' + byKind.nutrient.name);
+    if (!matchedCount) throw new Error('No matching nutrient rows found in ' + byKind.nutrient.name);
 
-    return Array.from(foodMap.values()).map(({ hasFib, ...rest }) => ({
+    return Array.from(foodMap.values()).map(({ hasFib, alt, ...rest }) => ({
       ...rest,
-      fibMissing: !hasFib
-    })).filter(f => f.kcal100 > 0 || f.p100 > 0 || f.c100 > 0 || f.f100 > 0 || f.fib100 > 0);
+      ...(alt ? { alt } : {}),
+      ...(!hasFib ? { fibMissing: true } : {})
+    })).filter(f => f.kcal100 > 0 || f.p100 > 0 || f.c100 > 0 || f.f100 > 0 || f.fib100 > 0 || f.sod100 > 0);
   }
 
   function parseUsdaOrCoreJson(rawObj) {
@@ -2390,6 +2412,8 @@
         c100: round1(x.c100),
         f100: round1(x.f100),
         fib100: round1(x.fib100 || 0),
+        ...(x.fibMissing ? { fibMissing: true } : {}),
+        ...(x.alt ? { alt: String(x.alt) } : {}),
         sod100: Math.round(x.sod100 || 0)
       }));
     }

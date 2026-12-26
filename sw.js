@@ -1,5 +1,5 @@
-/* Nutrition Bot Service Worker v4 */
-const CACHE_NAME = 'nutrition-bot-shell-v4';
+/* Nutrition Bot Service Worker v5 */
+const CACHE_NAME = 'nutrition-bot-shell-v5';
 const SHELL_ASSETS = [
   './',
   './index.html',
