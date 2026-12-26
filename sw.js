@@ -1,5 +1,5 @@
-/* Nutrition Bot Service Worker v3 */
-const CACHE_NAME = 'nutrition-bot-shell-v3';
+/* Nutrition Bot Service Worker v4 */
+const CACHE_NAME = 'nutrition-bot-shell-v4';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -33,13 +33,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (req.mode === 'navigate' || url.pathname.endsWith('.html')) {
+  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('foods-core.json')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname.endsWith('foods-core.json') ? req : './index.html', clone));
           }
           return res;
         })
